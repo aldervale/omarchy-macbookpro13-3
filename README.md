@@ -5,6 +5,46 @@ with Touch Bar and the Apple T1 chip** into daily use with Omarchy. It connects
 existing community projects with our model-specific repair work and shares the
 experimental lid-wake workaround.
 
+**December 7–8 update (`Omarchy 4.6.0-1` / `linux-omarchy 7.3.6-15`):**
+- **Touch ID verified (`t1bridge 0.1.12-1` + `libfprint-t1bridge 1.94.100-20` +
+  `fprintd-t1bridge 1.94.5-17`):** after enabling the T1Bridge Touch ID sockets,
+  opening TCP `61500` inbound strictly on the private `apple_t1_ncm` link from
+  the validated T1 peer, and running `t1bridge-import.service`, the first
+  `fprintd-enroll` hit the documented one-time SEP device-keybag bootstrap
+  error (`prepare device keybag failed`), and the second attempt completed
+  enrollment (`enroll-completed`) and verified (`verify-match`) with `sudo`,
+  Polkit, and Quickshell lock-screen PAM configured.
+- **Overnight `s2idle` + Touch ID sleep finding:** stock `7.3.6-15-omarchy`
+  (with `t1bridge-dkms` PR #47 and our `macbook-suspend` hook) survived an
+  **8-hour 54-minute `s2idle` sleep** and resumed in ~1 second. Earlier
+  unprotected cycles crashed `t1bridge-keybag.service` across suspend, raced
+  `fprintd-resume` on wake (3 keybag loads per sleep cycle), and exhausted the
+  T1 SEP's 64-load limit (`load biometric keybag failed`,
+  [T1Bridge #14](https://github.com/standardagents/t1bridge/issues/14)) on the
+  64th load. We installed a guarded pre-suspend/post-resume `t1bridge-keybag`
+  hook (`ExecStartPre`/`ExecStopPost`) for future cycles; clearing the volatile
+  SEP wedge requires one full shutdown/power-on.
+- **CS8409 audio on Linux 7.3:** `snd_hda_macbookpro` failed to build on
+  `7.3.6-15` due to the `codec->jacktbl` linked-list backport; applying the
+  `HDA_JACKTBL_LIST` patch ([omarchy #21970](https://github.com/omacom/omarchy/pull/21970))
+  and `MAKE="make KERNELRELEASE=$kernelver"` in `dkms.conf` restored live
+  `CS8409/CS42L83` speaker initialization (`line_outs=2 ... type:speaker`).
+
+**November 12 update:** with the same temporary Wi-Fi FEM v3 candidate,
+battery S3 lasted 57 seconds and 4 minutes 56 seconds until lid opening,
+with immediate wake reported. AC S3 ended after 2.7–3.3 seconds while the lid
+was still closed, including with the charger in either hinge-side port,
+leaving the screen dark on opening. Wi-Fi recovered at
+5 GHz in all nine cycles, with working devices reported. An Apple 87 W
+charger setup also reproduced the early AC wake. A ninth cycle verified that
+disabling the PCIe wake group did not prevent it: actual S3 still lasted
+2.71 seconds. Battery-gauge
+jumps prevent a reliable sleep-drain estimate. Premature AC wake and
+long-term battery retention remain unresolved. The earlier fast-wake
+results below concern `s2idle`; see the
+[current status and atomic upstream plan](docs/status.md) for the latest
+evidence and test boundaries.
+
 **The experimental ACPI kernel reduced visible wake from 17–18 seconds to about
 1 second in two attended tests on separate boots, with Touch Bar/Fn working through
 T1Bridge PR #47 and the separate unpark hook disabled. Battery retention remains
@@ -15,24 +55,22 @@ This is a record of progress on one machine, with reproducible source and
 instructions. It is not a complete suspend/resume fix or a general installer
 for other MacBook models.
 
-See the [October 20 status and atomic upstream plan](docs/status.md) for the
-current results, contribution boundaries and remaining test gates.
-
 ## Results on this machine
 
 | Feature | Observed result | Remaining limitation |
 | --- | --- | --- |
 | Keyboard and trackpad | Working with in-tree `applespi`; internal-keyboard quirk matches | Occasional focus changes reported; click-to-focus restored, awaiting extended typing check |
-| Wi-Fi | Working; 5 GHz association and both bands visible after board NVRAM installation | Internet routing was not separately isolated from Ethernet |
-| Speakers | Working after CS8409 community driver installation | Microphone and headphone switching not separately tested |
+| Wi-Fi | Temporary FEM v3 driver recovered 5 GHz after two battery and seven AC S3 cycles; all traced its FEM repair path | Original driver restored after testing; repeatability and longer-sleep recovery remain unvalidated |
+| Speakers | Patched `snd_hda_macbookpro` (`HDA_JACKTBL_LIST` + `KERNELRELEASE=$kernelver`) initializes `CS8409/CS42L83` (`line_outs=2`) on `7.3.6-15-omarchy`; PipeWire analog sink restored | Headphone switching and post-sleep audio mute/jack quirks not separately re-tested on `7.3.6-15` |
 | T1 firmware at startup | Recovered with `t1-revive`; survives a full shutdown/power-on | Keep a verified backup off this disk |
-| Touch Bar after startup | Display lights and controls work with T1Bridge | Startup success does not establish sleep recovery |
+| Touch Bar after startup | Display lights and controls work with T1Bridge (`0.1.12-1` / `0.2.2-1`) on `7.3.6-15` | Login provider race observed once on boot; `session-start --autostart` recovered it |
 | Touch Bar after sleep | Experimental #47 recovered display/Fn without the hook in seven observed cycles, including three on the ACPI trial kernel | Multi-hour display recovery and broader reliability remain unvalidated |
-| Lid-open wake | About **1 second** in two ACPI-kernel tests on separate boots, including a 15-minute battery sleep; previously 17–18 seconds | Broader repeated testing remains outstanding |
+| Lid-open wake | About **1 second** in two ACPI-kernel tests on separate boots, including a 15-minute battery sleep; previously 17–18 seconds. Stock `7.3.6-15` also woke in ~1s after 8h 54m `s2idle` with `thunderbolt` unloaded | Broader repeated testing and native Thunderbolt wake (`omarchy-pkgs#544`) remain pending |
 | USB-C/Thunderbolt controllers after sleep | Driver bindings recovered in recorded undocked cycles | External port functionality and docked sleep are unvalidated |
 | Battery retention with lid closed | **Severe depletion across about five hours of confirmed suspend** | Device cause, precise sleep power and wake trigger remain unknown; emergency hibernation did not record completion |
 | Camera | Detected by the driver | Capture untested here |
-| Touch ID, Bluetooth and ambient light sensor | Not validated here | No fingerprint packages or PAM changes were part of this setup |
+| Touch ID | Enrolled & verified (`verify-match`) on `Omarchy 4.6.0-1` / `7.3.6-15` via `t1bridge` (`sudo`, Polkit, Quickshell lock screen) | Multi-cycle `s2idle` without a pre-sleep `t1bridge-keybag` stop wedged the SEP at 64 loads; guarded sleep hook installed, pending cold power-off reset |
+| Bluetooth and ambient light sensor | `iio-sensor-proxy` active; Bluetooth not separately validated here | Auto-brightness service optional (`t1bridge-omarchy`); Bluetooth audio/HID untested |
 
 The visible wake estimates are owner reports. October 13 kernel traces measured
 about **17.5 seconds in noirq device resume**, largely two Thunderbolt bridge

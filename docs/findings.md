@@ -4,6 +4,68 @@ This chronology summarizes our local repair notes and the owner's observations.
 It contains no raw journals, machine identifiers, restore transcripts or
 firmware. Times are approximate where the owner reported them.
 
+## Update: Omarchy 4.6.0-1 (`7.3.6-15`), Touch ID, CS8409 7.3 audio, and 64-load SEP keybag wedge, December 7–8
+
+After updating to Omarchy `4.6.0-1` and stock `linux-omarchy 7.3.6-15-omarchy`
+(keeping `t1bridge-dkms 0.1.12.r47.d43d2c5-1` and `macbook-suspend`), we verified
+Touch ID and Linux 7.3 audio locally and observed a multi-cycle sleep interaction:
+
+- **CS8409 audio (`7.3.6-15-omarchy`):** `snd_hda_macbookpro/0.1` (`89b22ff`)
+  failed DKMS compilation on `7.3.6-15` at `codec->jacktbl.used` because Linux
+  7.3 backported the linked-list `jacktbl` conversion. Applying the
+  `HDA_JACKTBL_LIST` patch from `omacom/omarchy#21970` (`cs8409-jacktbl-7.3.patch`)
+  plus `MAKE="make KERNELRELEASE=$kernelver"` in `dkms.conf` compiled cleanly and
+  restored `CS8409/CS42L83` (`line_outs=2 ... type:speaker`) via live PCI
+  `0000:00:1f.3` reload.
+- **Touch ID (`t1bridge 0.1.12-1`, `libfprint-t1bridge 1.94.100-20`, `fprintd-t1bridge 1.94.5-17`):**
+  after enabling the Touch ID sockets, adding a scoped UFW rule allowing inbound
+  TCP `61500` on the `apple_t1_ncm` link strictly from `fe80::aede:48ff:fe33:4455`,
+  and running `t1bridge-import.service` (`ExecMainStatus=0`), the first
+  `fprintd-enroll -f right-index-finger` failed in ~5 seconds with
+  `t1bridge keybag: prepare device keybag failed`. After clean broker exit, the
+  second attempt completed (`enroll-completed`), `fprintd-verify` passed
+  (`verify-match`), `t1bridge status` reported `keybag: ready`, and PAM was
+  configured for `sudo`, `polkit-1`, and `omarchy-lock-fingerprint`
+  (`max-tries=3 timeout=10`).
+- **Overnight `s2idle` and SEP 64-load exhaustion:**
+  - Stock `7.3.6-15-omarchy` entered `s2idle` at `04:18:16` and slept
+    continuously for **8 hours 54 minutes** until `13:12:08`, resuming in ~1
+    second with `thunderbolt` unloaded/reloaded (`host_reset=0`).
+  - Between `21:30` and `02:32` before that long sleep, 21 short idle-sleep
+    cycles (~3.5s each) left `t1bridge-keybag.service` active across suspend,
+    causing `t1bridge keybag relay: receive keybag notifications failed` on each
+    cycle and racing `fprintd-resume` / lock-screen verification during
+    `RestartSec=2` (**3 keybag loads per sleep cycle**). At `02:32:56`, on the
+    **64th** load (`21 × 3 + 1`), `t1-keybag-relay` began failing continuously
+    with `t1bridge keybag relay: load biometric keybag failed`
+    ([T1Bridge #14](https://github.com/standardagents/t1bridge/issues/14)).
+  - A guarded `systemd-suspend` drop-in (`95-t1bridge-keybag-sleep.conf` ->
+    `/usr/local/sbin/macbook-t1bridge-sleep`) now stops `fprintd`,
+    `t1-touchid-auth`, and `t1bridge-keybag` before suspend and starts
+    `t1bridge-keybag` synchronously (8s timeout) after resume. Resetting the
+    volatile SEP wedge requires one full shutdown and power-on.
+
+## Update: November 10–12 S3 battery/AC comparison and premature AC wake
+
+Across nine completed S3 cycles on `7.2.15-1-omarchy-s3-trial` with temporary Wi-Fi
+FEM v3 (`chipcontrol 0x00000000`), PR #47 display driver, and `macbook-suspend`:
+
+- **Battery S3 (2 cycles):** slept 57.41s and 295.97s until lid open, with
+  immediate screen wake, Touch Bar/Fn, and 5 GHz Wi-Fi recovery (global
+  connectivity ~5.36s after resume).
+- **AC S3 (7 cycles, both hinge-side ports, Lenovo 45 W and Apple 87 W):**
+  exited S3 prematurely after **2.71–3.30s** while the lid stayed closed, leaving
+  the screen dark on lid open until a brief power-button press (~24–41s later).
+  The 9th cycle confirmed that disabling OS wake permissions for the PCIe/NHI
+  group (`GPE 0x69`) still exited S3 in **2.707s**; the exact firmware wake
+  trigger remains unidentified.
+- **T1Bridge PR #58 check:** an isolated exact-PR #58 test logged both
+  `SOCW(0)` and `SOCW(1)` returning `0`, yet AC S3 still exited after 3.50s.
+- **Battery gauge discontinuity:** during the 295.97s unplugged battery cycle,
+  reported remaining charge jumped **5,487 → 5,546 mAh** across S3 and fell
+  196 mAh over 3 minutes awake afterward (~124 mAh integrated), confirming gauge
+  stepping prevents short-cycle sleep-wattage estimates.
+
 ## Update: automatic battery recording and third ACPI recovery, October 20
 
 The repeat test recorded 322 snapshots, including about five minutes unplugged
