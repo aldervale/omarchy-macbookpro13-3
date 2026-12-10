@@ -5,6 +5,33 @@ with Touch Bar and the Apple T1 chip** into daily use with Omarchy. It connects
 existing community projects with our model-specific repair work and shares the
 experimental lid-wake workaround.
 
+**December 10 update (`Omarchy 4.6.1-1` / `linux-omarchy 7.3.6-17`):**
+- **Encrypted hibernation working with ~0% battery drain ([docs/hibernate.md](docs/hibernate.md)):**
+  after closed-lid `s2idle` drained the battery to 0% in ~3h 42m on Dec 8 and
+  default `platform` hibernate hard-hung during device freeze with a 4-core
+  Intel MCE 3-strike watchdog timeout (`be00000000800400`), adding
+  **`brcmfmac` + undocked `thunderbolt` unload/reload, `pm_async=0`,
+  `HibernateMode=shutdown` (ACPI S5), and pre/post `t1bridge` Touch ID hooks**
+  passed a `pm_test=devices` dry run, a 5.5-minute battery hibernate, and a
+  **1h 7m unplugged lid-close hibernate (`39% → 40%`)** with clean display,
+  Wi-Fi (~4.5s to `CONNECTED_GLOBAL`), and Touch ID recovery. Bonus: full S5
+  power-off also clears the T1 SEP's 64-load keybag handle table on every
+  hibernate cycle.
+- **Native Wayland GPU crash fixed in Omarchy `4.6.1-1`:** Mesa `26.3.1`
+  advertised AMD GFX8 DRM modifier `0x02000001D0CA0400` (bit 31 set), causing
+  3× `SIGILL` (`ud2`) GPU crashes on Chromium `158` and 1Password. Omarchy
+  `4.6.1-1` ([omarchy #21702](https://github.com/omacom/omarchy/issues/21702) /
+  [PR #21834](https://github.com/omacom/omarchy/pull/21834)) now automatically
+  exports `HYPRLAND_EGL_NO_MODIFIERS=1` for Radeon Pro 450 (`1002:67ef`),
+  restoring hardware-accelerated native Wayland on Chromium `159` and 1Password
+  with zero coredumps.
+- **CS8409 audio & Touch ID across `7.3.6-17`:** all 4 DKMS modules
+  (`snd_hda_macbookpro`, `t1bridge-dkms` PR #47, `macbook-ec-wake`, `acpi_call`)
+  auto-rebuilt cleanly for `7.3.6-17-omarchy`. Touch ID unlock latency (~5–6s
+  normal, ~14s immediately after cold hibernate) was traced to double
+  `t1bridge-keybag.service` stop/start handoffs in `t1-touchid-auth` and filed
+  upstream as [T1Bridge #77](https://github.com/standardagents/t1bridge/issues/77).
+
 **December 7–8 update (`Omarchy 4.6.0-1` / `linux-omarchy 7.3.6-15`):**
 - **Touch ID verified (`t1bridge 0.1.12-1` + `libfprint-t1bridge 1.94.100-20` +
   `fprintd-t1bridge 1.94.5-17`):** after enabling the T1Bridge Touch ID sockets,
@@ -67,9 +94,9 @@ for other MacBook models.
 | Touch Bar after sleep | Experimental #47 recovered display/Fn without the hook in seven observed cycles, including three on the ACPI trial kernel | Multi-hour display recovery and broader reliability remain unvalidated |
 | Lid-open wake | About **1 second** in two ACPI-kernel tests on separate boots, including a 15-minute battery sleep; previously 17–18 seconds. Stock `7.3.6-15` also woke in ~1s after 8h 54m `s2idle` with `thunderbolt` unloaded | Broader repeated testing and native Thunderbolt wake (`omarchy-pkgs#544`) remain pending |
 | USB-C/Thunderbolt controllers after sleep | Driver bindings recovered in recorded undocked cycles | External port functionality and docked sleep are unvalidated |
-| Battery retention with lid closed | **Severe depletion across about five hours of confirmed suspend** | Device cause, precise sleep power and wake trigger remain unknown; emergency hibernation did not record completion |
+| Battery retention with lid closed | **Working via encrypted hibernation ([docs/hibernate.md](docs/hibernate.md)):** 1h 7m unplugged lid-close hibernate held charge (`39% → 40%`, ~0% drain) on `7.3.6-17-omarchy` with `brcmfmac`/`thunderbolt` unload + `pm_async=0` + `HibernateMode=shutdown` | `s2idle` still drains to 0% in ~3.5–5h and hits 3–4s wake loops; S3 AC early wake remains unresolved |
 | Camera | Detected by the driver | Capture untested here |
-| Touch ID | Enrolled & verified (`verify-match`) on `Omarchy 4.6.0-1` / `7.3.6-15` via `t1bridge` (`sudo`, Polkit, Quickshell lock screen) | Multi-cycle `s2idle` without a pre-sleep `t1bridge-keybag` stop wedged the SEP at 64 loads; guarded sleep hook installed, pending cold power-off reset |
+| Touch ID | Enrolled & verified (`verify-match`) on `Omarchy 4.6.1-1` / `7.3.6-17` via `t1bridge` (`sudo`, Polkit, Quickshell lock screen); recovers across hibernate cycles (which also reset the 64-slot SEP handle table) | ~5–6s unlock latency (~14s right after cold hibernate) due to double `t1bridge-keybag.service` handoff ([T1Bridge #77](https://github.com/standardagents/t1bridge/issues/77)) |
 | Bluetooth and ambient light sensor | `iio-sensor-proxy` active; Bluetooth not separately validated here | Auto-brightness service optional (`t1bridge-omarchy`); Bluetooth audio/HID untested |
 
 The visible wake estimates are owner reports. October 13 kernel traces measured
@@ -93,9 +120,10 @@ periods and transport.
 
 1. Read [the setup guide](docs/setup.md) for prerequisites, Wi-Fi, audio, the NVMe
    correction, conditional T1 firmware recovery and T1Bridge.
-2. Read [the experimental sleep instructions](docs/sleep.md) before installing
-   the optional EC module and suspend hooks. They include removal instructions.
-   Then see [Touch Bar recovery](docs/touchbar.md) for the separate display hook.
+2. Read [the encrypted hibernation guide](docs/hibernate.md) for zero-drain
+   battery sleep (`HibernateMode=shutdown` + `brcmfmac`/`thunderbolt` unload +
+   `pm_async=0` + `t1bridge` hooks), or [the experimental sleep instructions](docs/sleep.md)
+   for `s2idle` / EC wake. See [Touch Bar recovery](docs/touchbar.md) for the separate display hook.
 3. Use [the validation guide](docs/validation.md) to measure wake time, Touch Bar
    behavior and battery loss. Hardware results and software checks are separate.
 4. Consult [diagnostics](docs/diagnostics.md) for a small status report and local

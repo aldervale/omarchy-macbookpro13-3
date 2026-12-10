@@ -1,4 +1,46 @@
-# Status and upstream plan — December 8, 2026
+# Status and upstream plan — December 10, 2026
+
+## December 10: Omarchy 4.6.1-1 (`linux-omarchy 7.3.6-17`), working encrypted hibernation, and native Wayland GPU fix
+
+- **Encrypted hibernation working on stock `7.3.6-17-omarchy` ([hibernate.md](hibernate.md)):**
+  - On Dec 8, closed-lid `s2idle` hit an 8-cycle 3–4s wake/re-suspend loop
+    (`19:56–20:00`) and then depleted the battery to 0% in ~3h 42m
+    (`20:00 → 23:42`).
+  - First hibernate test on `7.3.6-15-omarchy` (default `HibernateMode=platform`,
+    `pm_async=1`, `brcmfmac` loaded) hard-hung in `PM: hibernation: hibernation entry`
+    before writing the image (`PM: Image not found (code -22)`), leaving 5 Intel
+    Skylake MCE watchdog timeouts (`be00000000800400` / `fe00000000800400`) across
+    all 4 CPU cores.
+  - Adding `brcmfmac` + undocked `thunderbolt` unload/reload, `pm_async=0`,
+    `HibernateMode=shutdown` (ACPI S5, same pattern as
+    [omarchy #14961](https://github.com/omacom/omarchy/pull/14961)), and
+    pre/post `t1bridge` hooks on `systemd-hibernate.service` /
+    `systemd-suspend-then-hibernate.service` resolved the freeze hang:
+    - `pm_test=devices` dry run passed cleanly (`6.39 GB` snapshot in `3.47s`,
+      Wi-Fi `CONNECTED_GLOBAL` in `~3.5s`, `t1bridge-keybag` in `~1s`).
+    - Attended 5.5-minute battery hibernate (`11:49 → 11:54`) powered off and
+      resumed into the same boot with zero coredumps (`6.43 GB` in `3.01s`,
+      Wi-Fi back in `~4.5s`).
+    - Real 1h 7m unplugged lid-close hibernate (`12:18 → 13:25`, via
+      `HandleLidSwitch=hibernate` in `40-macbook-lid-hibernate.conf` and
+      battery-only idle hibernate) held charge (`39% → 40%`), resumed cleanly
+      after LUKS unlock, and unlocked via Touch ID (while also cold-resetting
+      the T1 SEP's 64-slot handle table).
+- **Mesa 26.3 AMD GFX8 `SIGILL` GPU crash resolved in Omarchy `4.6.1-1`:**
+  - Confirmed `omarchy 4.6.1-1` ([omarchy #21702](https://github.com/omacom/omarchy/issues/21702) /
+    [PR #21834](https://github.com/omacom/omarchy/pull/21834)) automatically
+    exports `HYPRLAND_EGL_NO_MODIFIERS=1` for Radeon Pro 450 (`1002:67ef`),
+    fixing Chromium `159.0.8154.58-3` and 1Password `8.12.48-1` on native
+    Wayland with hardware acceleration active and zero coredumps.
+- **DKMS & Touch ID latency on `7.3.6-17-omarchy`:**
+  - All 4 DKMS modules (`snd_hda_macbookpro/0.1`, `t1bridge-dkms` PR #47,
+    `macbook-ec-wake/0.1`, `acpi_call/1.2.2`) auto-rebuilt cleanly for
+    `7.3.6-17-omarchy`; speakers (`CS8409`, `line_outs=2 ... type:speaker`)
+    initialized automatically at boot.
+  - Millisecond tracing of Polkit Touch ID auth (`5.80s` total vs `0.85s`
+    actual T1 scan) showed two sequential `t1bridge-keybag.service` stop/start
+    handoffs (~1.07s each) per unlock; filed upstream as
+    [T1Bridge #77](https://github.com/standardagents/t1bridge/issues/77).
 
 ## December 7–8: Omarchy 4.6.0-1 (`linux-omarchy 7.3.6-15`), Touch ID, CS8409 7.3 audio, and sleep lifecycle
 

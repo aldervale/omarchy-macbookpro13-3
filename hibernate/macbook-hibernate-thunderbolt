@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# MacBookPro13,3 hibernate device helper:
+# - Forces synchronous device callbacks (pm_async=0) across hibernate/thaw
+# - Unloads brcmfmac (Broadcom Wi-Fi) before hibernate and reloads after restore
+# - Unloads Alpine Ridge thunderbolt when undocked before hibernate and reloads
+#   with host_reset=0 after restore
+set -uo pipefail
+export PATH=/usr/bin:/usr/sbin
+state=/run/macbook-hibernate
+
+case ${1:-} in
+  pre)
+    mkdir -p -m700 "$state"
+
+    if [[ -r /sys/power/pm_async ]]; then
+      prev_async=$(< /sys/power/pm_async)
+      if [[ $prev_async =~ ^[01]$ ]]; then
+        printf '%s\n' "$prev_async" > "$state/pm_async"
+        printf '0\n' > /sys/power/pm_async 2>/dev/null && \
+          echo "macbook-hibernate-thunderbolt: set pm_async=0 (was $prev_async)."
+      fi
+    fi
+
+    if [[ -d /sys/module/brcmfmac ]]; then
+      touch "$state/reload_brcmfmac"
+      if /usr/bin/modprobe -r brcmfmac_wcc brcmfmac 2>/dev/null || /usr/bin/modprobe -r brcmfmac 2>/dev/null; then
+        echo "macbook-hibernate-thunderbolt: unloaded brcmfmac before hibernate."
+      else
+        rm -f "$state/reload_brcmfmac"
+        echo "macbook-hibernate-thunderbolt: brcmfmac busy; leaving loaded."
+      fi
+    fi
+
+    if [[ -d /sys/module/thunderbolt ]]; then
+      ext_tb=0
+      for dev in /sys/bus/thunderbolt/devices/*; do
+        [[ -e $dev ]] || continue
+        name=${dev##*/}
+        if [[ ! $name =~ ^domain[0-9]+$ && ! $name =~ ^[0-9]+-0$ ]]; then
+          echo "macbook-hibernate-thunderbolt: external device $name present; leaving thunderbolt loaded."
+          ext_tb=1
+          break
+        fi
+      done
+      if [[ $ext_tb == 0 ]]; then
+        touch "$state/reload_thunderbolt"
+        if /usr/bin/modprobe -r thunderbolt 2>/dev/null; then
+          echo "macbook-hibernate-thunderbolt: unloaded thunderbolt before hibernate."
+        else
+          rm -f "$state/reload_thunderbolt"
+          echo "macbook-hibernate-thunderbolt: thunderbolt busy; leaving loaded."
+        fi
+      fi
+    fi
+    ;;
+  post)
+    [[ -d $state ]] || exit 0
+
+    if [[ -f $state/pm_async ]]; then
+      prev_async=$(< "$state/pm_async")
+      if [[ $prev_async =~ ^[01]$ ]]; then
+        printf '%s\n' "$prev_async" > /sys/power/pm_async 2>/dev/null && \
+          echo "macbook-hibernate-thunderbolt: restored pm_async=$prev_async."
+      fi
+      rm -f "$state/pm_async"
+    fi
+
+    if [[ -f $state/reload_thunderbolt ]]; then
+      if [[ -d /sys/module/thunderbolt ]] || /usr/bin/modprobe thunderbolt host_reset=0; then
+        rm -f "$state/reload_thunderbolt"
+        echo "macbook-hibernate-thunderbolt: reloaded thunderbolt (host_reset=0)."
+      else
+        echo "macbook-hibernate-thunderbolt: ERROR reloading thunderbolt." >&2
+      fi
+    fi
+
+    if [[ -f $state/reload_brcmfmac ]]; then
+      if [[ -d /sys/module/brcmfmac ]] || /usr/bin/modprobe brcmfmac; then
+        rm -f "$state/reload_brcmfmac"
+        echo "macbook-hibernate-thunderbolt: reloaded brcmfmac."
+      else
+        echo "macbook-hibernate-thunderbolt: ERROR reloading brcmfmac." >&2
+      fi
+    fi
+
+    rmdir "$state" 2>/dev/null || true
+    ;;
+  *)
+    echo "Usage: $0 pre|post" >&2
+    exit 2
+    ;;
+esac
+exit 0

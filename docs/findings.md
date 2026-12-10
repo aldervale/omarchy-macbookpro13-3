@@ -4,6 +4,42 @@ This chronology summarizes our local repair notes and the owner's observations.
 It contains no raw journals, machine identifiers, restore transcripts or
 firmware. Times are approximate where the owner reported them.
 
+## Update: Omarchy 4.6.1-1 (`7.3.6-17`), encrypted hibernation fix, Wayland GPU fix, and Touch ID latency trace, December 10
+
+- **Closed-lid `s2idle` battery depletion (Dec 8 → Dec 10):** after closing the
+  lid on battery at `19:55:30`, `s2idle` woke every 3–4 seconds for 8 cycles
+  (`19:56–20:00`) before staying suspended at `20:00:15` and draining to 0% by
+  `23:42:57` (~3h 42m; UPower left an incomplete atomic voltage temp file at
+  `23:42:57.394` and the hardware RTC stopped at `23:49:35`). That full power
+  loss also cold-reset the wedged T1 SEP.
+- **Hibernate hang diagnosis and fix (`7.3.6-15` → `7.3.6-17`):**
+  - Default `HibernateMode=platform` with `pm_async=1` and `brcmfmac` loaded
+    hard-hung inside `PM: hibernation: hibernation entry` before writing a swap
+    image (`PM: Image not found (code -22)` on next boot), triggering 5 Intel
+    Skylake MCE 3-strike watchdog timeouts (`Bank 3/4: be00000000800400` /
+    `fe00000000800400`) across all 4 cores.
+  - Adding `pm_async=0`, unloading `brcmfmac` + undocked `thunderbolt`,
+    switching to `HibernateMode=shutdown` (ACPI S5), and stopping `fprintd` /
+    `t1-touchid-auth` before `t1bridge-keybag` eliminated the hang:
+    `pm_test=devices` (`6.39 GB` in `3.47s`), a 5.5-minute battery hibernate
+    (`6.43 GB` in `3.01s`), and a **1h 7m unplugged lid-close hibernate
+    (`12:18 → 13:25`, `39% → 40%`)** all resumed cleanly into the live session
+    with zero coredumps, Wi-Fi back in ~4.5s, and Touch ID working.
+- **Mesa 26.3 AMD GFX8 `SIGILL` GPU crash:** `gdb` inspection of Chromium's
+  `gpu-process` core (`SIGILL` at `ud2`) confirmed AMD modifier
+  `0x02000001D0CA0400` in `%rbx` tripping `test %ebx,%ebx; js ud2`
+  (Chromium's signed `EGLint` range check). Upgrading to Omarchy `4.6.1-1`
+  ([#21702](https://github.com/omacom/omarchy/issues/21702) /
+  [#21834](https://github.com/omacom/omarchy/pull/21834)) automatically set
+  `HYPRLAND_EGL_NO_MODIFIERS=1`, eliminating all GPU crashes on Chromium `159`
+  and 1Password `8.12.48-1` under native Wayland.
+- **Touch ID unlock latency ([T1Bridge #77](https://github.com/standardagents/t1bridge/issues/77)):**
+  a millisecond journal trace of Polkit Touch ID auth (`5.80s` total; `0.85s`
+  actual T1 scan) showed `t1-touchid-auth` stopping and synchronously restarting
+  `t1bridge-keybag.service` (`+1.07s` each) twice per unlock (`list` and
+  `verify`, separated by 69 ms). Immediately after a cold hibernate resume, T1
+  boot + `t1bridge-keybag` retry adds another ~8.5s (~14s total).
+
 ## Update: Omarchy 4.6.0-1 (`7.3.6-15`), Touch ID, CS8409 7.3 audio, and 64-load SEP keybag wedge, December 7–8
 
 After updating to Omarchy `4.6.0-1` and stock `linux-omarchy 7.3.6-15-omarchy`

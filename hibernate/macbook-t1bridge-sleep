@@ -1,0 +1,30 @@
+#!/bin/bash
+set -uo pipefail
+export PATH=/usr/bin:/bin
+
+case ${1:-} in
+  pre)
+    # Stop fprintd and auth broker first, then ensure the keybag relay is stopped
+    # so broker shutdown cannot restart the relay right as user.slice freezes.
+    systemctl stop fprintd.service t1-touchid-auth.service 2>/dev/null || true
+    systemctl stop t1bridge-keybag.service 2>/dev/null || true
+    ;;
+  post)
+    [[ -f /var/lib/t1bridge/touch-id/keybag.state ]] || exit 0
+    # Wait up to 5s for T1 USB config 2 and xART storage readiness after resume.
+    for _ in {1..25}; do
+      if systemctl --quiet is-active 't1-xart-storage@*.service' 2>/dev/null; then
+        break
+      fi
+      sleep 0.2
+    done
+    # Start keybag relay synchronously (bounded to 8s so suspend/hibernate exit never hangs)
+    # before user.slice / lock screen triggers fprintd.
+    timeout 8s systemctl start t1bridge-keybag.service 2>/dev/null || true
+    ;;
+  *)
+    echo "Usage: $0 pre|post" >&2
+    exit 2
+    ;;
+esac
+exit 0
