@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# MacBookPro13,3: disable noisy PCIe/USB ACPI wakeup sources so s2idle stays
+# asleep without 3-4s spurious wakes while keeping LID0 (lid), SPIT (built-in
+# keyboard/trackpad), and rtc0 (ACPI alarm for suspend-then-hibernate) enabled.
+set -uo pipefail
+export PATH=/usr/bin:/usr/sbin
+
+[[ -w /proc/acpi/wakeup ]] || exit 0
+
+for dev in PEG0 PEG1 XHC2 PEG2 XHC3 RP01 ARPT RP17 XHC1; do
+  if awk -v d="$dev" '$1 == d && $3 == "*enabled" { found=1 } END { exit !found }' /proc/acpi/wakeup; then
+    printf '%s\n' "$dev" > /proc/acpi/wakeup 2>/dev/null && \
+      echo "macbook-wakeup-trim: disabled ACPI wakeup for $dev."
+  fi
+done
+exit 0

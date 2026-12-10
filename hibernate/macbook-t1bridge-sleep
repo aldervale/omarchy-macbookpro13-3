@@ -11,16 +11,17 @@ case ${1:-} in
     ;;
   post)
     [[ -f /var/lib/t1bridge/touch-id/keybag.state ]] || exit 0
-    # Wait up to 5s for T1 USB config 2 and xART storage readiness after resume.
-    for _ in {1..25}; do
+    # On s2idle t1-xart-storage@* is already active immediately (0ms wait);
+    # after cold hibernate wait briefly for T1 USB config 2 + xART readiness.
+    for _ in {1..30}; do
       if systemctl --quiet is-active 't1-xart-storage@*.service' 2>/dev/null; then
         break
       fi
-      sleep 0.2
+      sleep 0.1
     done
-    # Start keybag relay synchronously (bounded to 8s so suspend/hibernate exit never hangs)
-    # before user.slice / lock screen triggers fprintd.
-    timeout 8s systemctl start t1bridge-keybag.service 2>/dev/null || true
+    # Kick off t1bridge-keybag asynchronously so it initializes in parallel with
+    # thunderbolt/brcmfmac reload and beats the lock screen's fprintd retry window.
+    systemctl start --no-block t1bridge-keybag.service 2>/dev/null || true
     ;;
   *)
     echo "Usage: $0 pre|post" >&2

@@ -1,0 +1,10 @@
+[Unit]
+Description=Trim noisy ACPI wakeup sources on MacBookPro13,3
+ConditionPathExists=/proc/acpi/wakeup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/macbook-wakeup-trim
+
+[Install]
+WantedBy=multi-user.target

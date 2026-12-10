@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# MacBookPro13,3 hibernate device helper:
-# - Forces synchronous device callbacks (pm_async=0) across hibernate/thaw
-# - Unloads brcmfmac (Broadcom Wi-Fi) before hibernate and reloads after restore
-# - Unloads Alpine Ridge thunderbolt when undocked before hibernate and reloads
-#   with host_reset=0 after restore
+# MacBookPro13,3 hibernate / suspend-then-hibernate device helper:
+# - Trims noisy PCIe/USB ACPI wakeup sources (keeping LID0, SPIT, rtc0)
+# - Ensures EC lid-wake helper and s2idle mode are ready for suspend-then-hibernate
+# - Forces synchronous device callbacks (pm_async=0) across sleep/hibernate
+# - Unloads brcmfmac (Broadcom Wi-Fi) and undocked Alpine Ridge thunderbolt
+#   before sleep/hibernate and reloads them cleanly on wake/restore
 set -uo pipefail
 export PATH=/usr/bin:/usr/sbin
 state=/run/macbook-hibernate
@@ -11,6 +12,16 @@ state=/run/macbook-hibernate
 case ${1:-} in
   pre)
     mkdir -p -m700 "$state"
+
+    if [[ -x /usr/local/sbin/macbook-wakeup-trim ]]; then
+      /usr/local/sbin/macbook-wakeup-trim || true
+    fi
+
+    # Ensure EC lid-wake helper and s2idle are armed for suspend-then-hibernate.
+    /usr/bin/modprobe macbook_ec_wake_trial apply=1 2>/dev/null || true
+    if [[ -w /sys/power/mem_sleep ]] && grep -q 's2idle' /sys/power/mem_sleep 2>/dev/null; then
+      printf 's2idle\n' > /sys/power/mem_sleep 2>/dev/null || true
+    fi
 
     if [[ -r /sys/power/pm_async ]]; then
       prev_async=$(< /sys/power/pm_async)
@@ -24,7 +35,7 @@ case ${1:-} in
     if [[ -d /sys/module/brcmfmac ]]; then
       touch "$state/reload_brcmfmac"
       if /usr/bin/modprobe -r brcmfmac_wcc brcmfmac 2>/dev/null || /usr/bin/modprobe -r brcmfmac 2>/dev/null; then
-        echo "macbook-hibernate-thunderbolt: unloaded brcmfmac before hibernate."
+        echo "macbook-hibernate-thunderbolt: unloaded brcmfmac before sleep."
       else
         rm -f "$state/reload_brcmfmac"
         echo "macbook-hibernate-thunderbolt: brcmfmac busy; leaving loaded."
@@ -45,7 +56,7 @@ case ${1:-} in
       if [[ $ext_tb == 0 ]]; then
         touch "$state/reload_thunderbolt"
         if /usr/bin/modprobe -r thunderbolt 2>/dev/null; then
-          echo "macbook-hibernate-thunderbolt: unloaded thunderbolt before hibernate."
+          echo "macbook-hibernate-thunderbolt: unloaded thunderbolt before sleep."
         else
           rm -f "$state/reload_thunderbolt"
           echo "macbook-hibernate-thunderbolt: thunderbolt busy; leaving loaded."

@@ -33,12 +33,24 @@ Three additions made hibernation reliable on `Omarchy 4.6.1-1` /
    so the system powers off via ACPI S5 after writing the swap image instead of
    entering Apple's ACPI S4 `platform` path (same pattern as
    [omacom/omarchy#14961](https://github.com/omacom/omarchy/pull/14961)).
-3. **Stop/start `t1bridge` Touch ID services cleanly around hibernate** via
+3. **Stop/start `t1bridge` Touch ID services cleanly around sleep/hibernate** via
    [`hibernate/macbook-t1bridge-sleep`](../hibernate/macbook-t1bridge-sleep) and
-   [`hibernate/95-t1bridge-keybag-sleep.conf`](../hibernate/95-t1bridge-keybag-sleep.conf).
-   Bonus: because `HibernateMode=shutdown` powers the T1 chip completely off,
-   every hibernate cycle also clears the T1 SEP's 64-load keybag handle table
-   ([T1Bridge #14](https://github.com/standardagents/t1bridge/issues/14)).
+   [`hibernate/40-t1bridge-keybag-sleep.conf`](../hibernate/40-t1bridge-keybag-sleep.conf)
+   (sorted **before** `50-macbook-thunderbolt-hibernate.conf` with `systemctl start --no-block`
+   so `t1bridge-keybag.service` initializes in parallel with `thunderbolt`/`brcmfmac`
+   reload on wake). Bonus: because `HibernateMode=shutdown` powers the T1 chip
+   completely off, every hibernate cycle also clears the T1 SEP's 64-load keybag
+   handle table ([T1Bridge #14](https://github.com/standardagents/t1bridge/issues/14)).
+4. **Hybrid instant-wake + zero-drain (`suspend-then-hibernate`) with ACPI wakeup trim:**
+   [`hibernate/macbook-wakeup-trim`](../hibernate/macbook-wakeup-trim) +
+   [`hibernate/macbook-wakeup-trim.service`](../hibernate/macbook-wakeup-trim.service)
+   disables noisy PCIe/USB ACPI wakeups (`PEG0`, `PEG1`, `XHC2`, `PEG2`, `XHC3`,
+   `RP01`, `ARPT`, `RP17`, `XHC1`), leaving only `LID0`, `SPIT`, and `rtc0`
+   (`rtc_cmos.use_acpi_alarm=Y` is enabled by default on `7.3.6-17-omarchy`).
+   Combined with `HibernateDelaySec=15min` and
+   `HandleLidSwitch=suspend-then-hibernate`, short breaks (<15 min) wake in
+   ~0.4s without chime or LUKS prompt, while longer breaks automatically
+   transition via RTC alarm to 0 W encrypted hibernate.
 
 ## Install
 
@@ -51,19 +63,23 @@ omarchy-hibernation-available && omarchy-hibernation-encrypted
 Then install the helpers and systemd drop-ins:
 
 ```bash
+sudo install -Dm755 hibernate/macbook-wakeup-trim /usr/local/sbin/macbook-wakeup-trim
+sudo install -Dm644 hibernate/macbook-wakeup-trim.service \
+  /etc/systemd/system/macbook-wakeup-trim.service
 sudo install -Dm755 hibernate/macbook-hibernate-thunderbolt /usr/local/sbin/macbook-hibernate-thunderbolt
 sudo install -Dm755 hibernate/macbook-t1bridge-sleep /usr/local/sbin/macbook-t1bridge-sleep
 sudo install -Dm644 hibernate/61-macbook-hibernate-shutdown.conf \
   /etc/systemd/sleep.conf.d/61-macbook-hibernate-shutdown.conf
 
 for unit in systemd-hibernate.service.d systemd-suspend-then-hibernate.service.d; do
+  sudo install -Dm644 hibernate/40-t1bridge-keybag-sleep.conf \
+    "/etc/systemd/system/$unit/40-t1bridge-keybag-sleep.conf"
   sudo install -Dm644 hibernate/50-macbook-thunderbolt-hibernate.conf \
     "/etc/systemd/system/$unit/50-macbook-thunderbolt-hibernate.conf"
-  sudo install -Dm644 hibernate/95-t1bridge-keybag-sleep.conf \
-    "/etc/systemd/system/$unit/95-t1bridge-keybag-sleep.conf"
 done
 
 sudo systemctl daemon-reload
+sudo systemctl enable --now macbook-wakeup-trim.service
 ```
 
 ### Validate before making it automatic
@@ -75,8 +91,9 @@ sudo systemctl daemon-reload
    Wait for full power-off, press power, enter your LUKS passphrase, and verify
    display, Wi-Fi, Touch Bar, and Touch ID recovery. *(If resume ever hangs,
    press `E` in Limine and append `noresume` to boot normally.)*
-2. Once verified, optionally route **lid close on battery** to hibernate
-   (keeping `HandleLidSwitchExternalPower=ignore` when plugged in):
+2. Once verified, route **lid close on battery** to `suspend-then-hibernate`
+   (instant wake <15 min, automatic 0 W hibernate after 15 min; keeping
+   `HandleLidSwitchExternalPower=ignore` when plugged in):
    ```bash
    sudo install -Dm644 hibernate/40-macbook-lid-hibernate.conf \
      /etc/systemd/logind.conf.d/40-macbook-lid-hibernate.conf
@@ -94,6 +111,11 @@ sudo systemctl daemon-reload
 - **Real 1h 7m unplugged lid-close hibernate (`12:18 → 13:25`):** battery
   remained flat (`39% → 40%`, effectively 0% drain), resumed cleanly into the
   live session on lid open + LUKS unlock, and unlocked via Touch ID.
+- **20-second `s2idle` + RTC alarm test (`14:35:21 → 14:35:44`) & short lid-close
+  `suspend-then-hibernate` (`14:39:50 → 14:40:09`):** after trimming noisy
+  `/proc/acpi/wakeup` entries, `s2idle` stayed cleanly asleep with zero 3–4s
+  spurious wakes, woke automatically on `/dev/rtc0` ACPI alarm (`23s`), and
+  woke on lid open in **`0.40s`** with Touch ID unlock.
 - **Expected UX notes:**
   - Apple EFI plays the Mac startup chime on wake (full S5 power-on).
   - You enter the LUKS passphrase first, then unlock the Omarchy lock screen.

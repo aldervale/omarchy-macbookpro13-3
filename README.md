@@ -6,15 +6,17 @@ existing community projects with our model-specific repair work and shares the
 experimental lid-wake workaround.
 
 **December 10 update (`Omarchy 4.6.1-1` / `linux-omarchy 7.3.6-17`):**
-- **Encrypted hibernation working with ~0% battery drain ([docs/hibernate.md](docs/hibernate.md)):**
+- **Hybrid `suspend-then-hibernate` + encrypted hibernation working ([docs/hibernate.md](docs/hibernate.md)):**
   after closed-lid `s2idle` drained the battery to 0% in ~3h 42m on Dec 8 and
   default `platform` hibernate hard-hung during device freeze with a 4-core
   Intel MCE 3-strike watchdog timeout (`be00000000800400`), adding
   **`brcmfmac` + undocked `thunderbolt` unload/reload, `pm_async=0`,
-  `HibernateMode=shutdown` (ACPI S5), and pre/post `t1bridge` Touch ID hooks**
-  passed a `pm_test=devices` dry run, a 5.5-minute battery hibernate, and a
-  **1h 7m unplugged lid-close hibernate (`39% → 40%`)** with clean display,
-  Wi-Fi (~4.5s to `CONNECTED_GLOBAL`), and Touch ID recovery. Bonus: full S5
+  `HibernateMode=shutdown` (ACPI S5), `macbook-wakeup-trim` (stopping 3–4s
+  spurious `s2idle` wakes), and parallel pre/post `t1bridge` Touch ID hooks**
+  passed a `pm_test=devices` dry run, a 5.5-minute battery hibernate, a
+  **1h 7m unplugged lid-close hibernate (`39% → 40%`)**, a 20s `s2idle` + RTC
+  alarm test, and a short lid-close `suspend-then-hibernate` (`0.40s` lid-open
+  wake, `HibernateDelaySec=15min` to 0 W encrypted hibernate). Bonus: full S5
   power-off also clears the T1 SEP's 64-load keybag handle table on every
   hibernate cycle.
 - **Native Wayland GPU crash fixed in Omarchy `4.6.1-1`:** Mesa `26.3.1`
